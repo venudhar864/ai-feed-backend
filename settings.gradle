@@ -1,0 +1,11 @@
+rootProject.name = 'ai-feed-backend'
+
+include 'api-gateway',
+        'user-service',
+        'post-service',
+        'follow-service',
+        'feed-service',
+        'interaction-service',
+        'notification-service',
+        'feed-generator-service',
+        'common-library'

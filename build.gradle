@@ -1,0 +1,41 @@
+plugins {
+    id 'org.springframework.boot' version '4.2.0' apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    group = 'com.aifeed'
+    version = '0.0.1-SNAPSHOT'
+
+    java {
+        toolchain.languageVersion = JavaLanguageVersion.of(21)
+    }
+
+    repositories {
+        mavenCentral()
+    }
+
+    if (name != 'common-library') {
+        apply plugin: 'org.springframework.boot'
+
+        dependencies {
+            implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
+            implementation project(':common-library')
+            implementation 'org.springframework.boot:spring-boot-starter-web'
+            testImplementation 'org.springframework.boot:spring-boot-starter-test'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        }
+
+        test {
+            useJUnitPlatform()
+        }
+    }
+}
+
+configure(['user', 'post', 'follow', 'feed', 'interaction'].collect { project(":${it}-service") }) {
+    dependencies {
+        implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+        runtimeOnly 'org.postgresql:postgresql'
+    }
+}

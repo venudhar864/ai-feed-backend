@@ -1,0 +1,87 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test (Java 21, PostgreSQL 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_PASSWORD: ci-only-service
+      USER_DB_TEST: 'true'
+      POST_DB_TEST: 'true'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Bootstrap database and apply migrations
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-admin
+        run: |
+          export PGHOST="$DB_HOST" PGPORT="$DB_PORT"
+          psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -U postgres -d ai_feed_db -v password="$DB_PASSWORD" <<'SQL'
+          ALTER ROLE user_service PASSWORD :'password';
+          ALTER ROLE post_service PASSWORD :'password';
+          SQL
+
+          export PGPASSWORD="$DB_PASSWORD"
+          for service in user post; do
+            files=()
+            mapfile -t migrations < <(printf '%s\n' "${service}-service"/src/main/resources/db/migration/V*.sql | sort -V)
+            for file in "${migrations[@]}"; do
+              files+=(-f "$file")
+            done
+            psql -X -v ON_ERROR_STOP=1 -U "${service}_service" -d ai_feed_db -1 "${files[@]}"
+          done
+
+      - name: Build all modules and run unit and API tests
+        run: ./gradlew clean build --no-daemon --stacktrace
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-reports
+          path: |
+            */build/reports/tests/test/
+            */build/test-results/test/*.xml
+          if-no-files-found: warn
+          retention-days: 7
